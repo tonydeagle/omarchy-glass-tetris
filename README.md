@@ -1,5 +1,7 @@
 # Glass Tetris for Omarchy
 
+![Glass Tetris Preview](preview.png)
+
 A modern, frosted-glass mini Tetris desktop widget built as a native **Omarchy Shell (`omarchy-shell`)** service plugin. It pins directly onto your Wayland desktop behind your windows (`WlrLayer.Bottom`), supports real Hyprland backdrop blur, stays fully controllable right on the desktop, and includes customizable glass themes, two sizes, and optional crystalline sound effects.
 
 ## Features
