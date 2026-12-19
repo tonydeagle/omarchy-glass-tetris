@@ -10,6 +10,7 @@ A modern, frosted-glass mini Tetris desktop widget built as a native **Omarchy S
 - **Frosted Glass Styling** — 5 curated palettes (**Aurora**, **Omarchy** live theme sync, **Cyber Mint**, **Sunset**, **Frost**) and 3 glass opacity modes (**Air**, **Frost**, **Deep**).
 - **Modern Guideline Tetris** — 7-bag randomizer, SRS rotation with wall kicks, ghost landing preview, Hold piece, 3-piece Next queue, lock delay, combos, Back-to-Back Tetris bonuses, and persistent high score.
 - **Three Game Modes** — **Endless** (classic, speed keeps climbing), **Marathon** (clear 150 lines, speed caps at level 15), and **Sprint 40** (clear 40 lines against a live timer). Each mode keeps its own best score or best time.
+- **Local Leaderboard** — top 10 runs for each mode with dates (score for Endless/Marathon, time for Sprint). Your finishing rank shows on the results screen, and the newest entry is highlighted.
 - **Line-Clear Effects** — cleared rows flare with a light beam and dissolve from the centre outward into glass shards; a Tetris shakes the board and lights up its rim. Switch to **Lite** in the style drawer for a simple flash.
 - **Two Sizes** — switch between **Mini** (`296 × 480`) and **Large** (`390 × 616`) right from the style drawer.
 - **Crystalline Sound Effects** — 9 lightweight synthesized glass audio cues via `QtMultimedia`, **muted by default** (zero audio streams until unmuted).
@@ -92,6 +93,9 @@ Running `omarchy plugin update` with no ID updates every git-installed plugin at
 | Hold Piece | `C` / `Shift` | `HOLD` or Hold box |
 | Pause / Resume | `P` / `Enter` | `▶` / `❚❚` |
 | New Game | `R` | `↻` (header) |
+| Back to Mode Menu (while paused) | `Q` / `Backspace` | `MENU` on the pause screen |
+| Choose Mode (start / results screen) | `1` `2` `3` or `Tab` | Mode pills |
+| Leaderboard | `L` (`←` / `→` switch mode, `Esc` close) | `SCORES` button |
 | Toggle Sound | `M` | `♪` (header) |
 | Pause & Unfocus | `Esc` | Click outside widget |
 | Reposition Widget | — | Drag the `TETRIS` header bar |
@@ -112,6 +116,7 @@ omarchy-shell tonydeagle.tetris palette aurora  # aurora | omarchy | cyber | sun
 omarchy-shell tonydeagle.tetris resetPosition   # Reset to default desktop position
 omarchy-shell tonydeagle.tetris mode sprint     # Game mode: endless | marathon | sprint
 omarchy-shell tonydeagle.tetris effects lite    # Line-clear effects: full | lite
+omarchy-shell tonydeagle.tetris leaderboard sprint  # Print the top 10 for a mode
 ```
 
 ## Game Modes
@@ -122,9 +127,11 @@ omarchy-shell tonydeagle.tetris effects lite    # Line-clear effects: full | lit
 | **Marathon** | Clear 150 lines | Rises every 10 lines, caps at level 15 | Score |
 | **Sprint 40** | Clear 40 lines | Fixed at level 1 | Time |
 
-Pick a mode from the pills on the start / results screen or from **Mode** in the style drawer. Switching mode starts a fresh run.
+Pick a mode from the pills on the start / results screen or from **Mode** in the style drawer. Mid-game, pause and press **MENU** (or `Q`) to end the run and return to the mode picker. Switching mode starts a fresh run.
 
-State (position, best scores and Sprint time, game mode, palette, glass opacity, size, sound, effects, and visibility) is stored in `~/.local/state/omarchy/tetris-widget.json`.
+Finished runs are added to that mode's top 10 leaderboard (open it with **SCORES** or `L`). Sprint only records completed 40-line runs; a Marathon run that reaches 150 lines is marked with ✓.
+
+State (position, best scores and Sprint time, leaderboard, game mode, palette, glass opacity, size, sound, effects, and visibility) is stored in `~/.local/state/omarchy/tetris-widget.json`.
 
 ## License
 

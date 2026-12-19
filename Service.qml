@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "TetrisEngine.js" as Engine
 
 Item {
   id: service
@@ -26,6 +27,7 @@ Item {
   property int marathonBest: 0
   property int sprintBestMs: 0       // 0 = no completed sprint yet
   property string effectsMode: "full" // full | lite
+  property var leaderboard: Engine.emptyLeaderboard() // top 10 runs per mode
   property bool loaded: false
 
   readonly property var validModes: ["endless", "marathon", "sprint"]
@@ -57,6 +59,8 @@ Item {
         sprintBestMs = Math.round(data.sprintBestMs)
       }
       if (data.effectsMode === "full" || data.effectsMode === "lite") effectsMode = data.effectsMode
+      // Older state files have no leaderboard: seed it from the saved bests
+      leaderboard = Engine.seedLeaderboard(data.leaderboard, highScore, marathonBest, sprintBestMs)
     } catch (e) {
       console.warn("tonydeagle.tetris: failed to parse state json:", e)
     }
@@ -77,7 +81,8 @@ Item {
       gameMode: gameMode,
       marathonBest: marathonBest,
       sprintBestMs: sprintBestMs,
-      effectsMode: effectsMode
+      effectsMode: effectsMode,
+      leaderboard: leaderboard
     }
     stateFile.setText(JSON.stringify(payload, null, 2) + "\n")
   }
@@ -100,6 +105,9 @@ Item {
       if (sprintBestMs <= 0 || t < sprintBestMs) sprintBestMs = t
     }
     if (patch.effectsMode === "full" || patch.effectsMode === "lite") effectsMode = patch.effectsMode
+    if (patch.leaderboardEntry && typeof patch.leaderboardEntry === "object") {
+      leaderboard = Engine.leaderboardInsert(leaderboard, patch.leaderboardEntry.mode, patch.leaderboardEntry.entry).board
+    }
     saveState()
   }
 
@@ -129,6 +137,7 @@ Item {
     marathonBest: service.marathonBest
     sprintBestMs: service.sprintBestMs
     effectsMode: service.effectsMode
+    leaderboard: service.leaderboard
     onSettingsModified: function(patch) { service.mergeSettings(patch) }
   }
 
@@ -141,6 +150,7 @@ Item {
   //   omarchy-shell tonydeagle.tetris palette <aurora|omarchy|cyber|sunset|frosted>
   //   omarchy-shell tonydeagle.tetris mode <endless|marathon|sprint>
   //   omarchy-shell tonydeagle.tetris effects <full|lite>
+  //   omarchy-shell tonydeagle.tetris leaderboard <endless|marathon|sprint>
   ShellIpc {
     target: "tonydeagle.tetris"
 
@@ -195,6 +205,20 @@ Item {
       if (service.validModes.indexOf(clean) === -1) return "invalid mode"
       service.mergeSettings({ gameMode: clean })
       return clean
+    }
+
+    function leaderboard(name: string): string {
+      var clean = String(name || "").trim().toLowerCase() || service.gameMode
+      if (service.validModes.indexOf(clean) === -1) return "invalid mode"
+      var list = service.leaderboard[clean] || []
+      if (list.length === 0) return clean + ": no runs yet"
+      var out = []
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i]
+        var value = clean === "sprint" ? Engine.formatTime(e.timeMs) : String(e.score)
+        out.push((i + 1) + ". " + value + (e.date > 0 ? "  " + new Date(e.date).toLocaleDateString() : ""))
+      }
+      return clean + "\n" + out.join("\n")
     }
 
     function effects(level: string): string {

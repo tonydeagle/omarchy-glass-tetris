@@ -22,6 +22,7 @@ PanelWindow {
   property int marathonBest: 0
   property int sprintBestMs: 0         // 0 = no completed sprint yet
   property string effectsMode: "full"  // full | lite
+  property var leaderboard: ({})       // { endless: [...], marathon: [...], sprint: [...] }
 
   signal settingsModified(var patch)
 
@@ -45,6 +46,10 @@ PanelWindow {
   property bool clockFrozen: false
   property int runStartBest: 0
   property bool resultIsBest: false
+  property int resultRank: 0           // leaderboard placing of the run just finished (0 = unranked)
+  property real lastEntryDate: 0       // highlights the newest leaderboard row
+  property bool leaderboardOpen: false
+  property string leaderboardMode: "endless"
   property real lastEndAt: 0
 
   // Line-clear effects
@@ -399,6 +404,7 @@ PanelWindow {
 
   // Fresh run in the current mode; startPlaying=false leaves it on the ready screen
   function newGame(startPlaying) {
+    if (startPlaying) leaderboardOpen = false
     lockTimer.stop()
     clearFinishTimer.stop()
     clearFlashAnim.stop()
@@ -411,8 +417,43 @@ PanelWindow {
     clockFrozen = false
     runStartBest = best
     resultIsBest = false
+    resultRank = 0
     if (startPlaying) gravityTimer.restart()
     syncAndPaint()
+  }
+
+  // Abandon the current run and go back to the start screen (mode picker)
+  function actionMenu() {
+    focusWidget()
+    styleDrawerOpen = false
+    leaderboardOpen = false
+    clearEffects()
+    newGame(false)
+  }
+
+  function openLeaderboard(mode) {
+    focusWidget()
+    if (game && game.phase === "playing") {
+      game.phase = "paused"
+      lockTimer.stop()
+      syncAndPaint()
+    }
+    styleDrawerOpen = false
+    leaderboardMode = Engine.normalizeMode(mode || gameMode)
+    leaderboardOpen = true
+  }
+
+  function cycleLeaderboardMode(dir) {
+    var order = Engine.MODE_ORDER
+    var i = order.indexOf(leaderboardMode)
+    leaderboardMode = order[(i + dir + order.length) % order.length]
+  }
+
+  // On the start / results screens: pick a mode by index or cycle through them
+  function cycleMode(dir) {
+    var order = Engine.MODE_ORDER
+    var i = order.indexOf(gameMode)
+    selectMode(order[(i + dir + order.length) % order.length])
   }
 
   function selectMode(mode) {
@@ -434,12 +475,34 @@ PanelWindow {
       tickClock()
       clockFrozen = true
     }
+    var now = Date.now()
+    var patch = {}
+    var entry = null
     if (game.mode === "sprint") {
       resultIsBest = to === "complete" && (sprintBestMs <= 0 || elapsedMs < sprintBestMs)
-      if (resultIsBest) settingsModified({ sprintBestMs: Math.max(1, Math.round(elapsedMs)) })
+      if (resultIsBest) patch.sprintBestMs = Math.max(1, Math.round(elapsedMs))
+      // Only finished sprints count for the leaderboard
+      if (to === "complete") {
+        entry = { timeMs: Math.max(1, Math.round(elapsedMs)), lines: game.lines, level: game.level, date: now }
+      }
     } else {
       resultIsBest = game.score > 0 && game.score > runStartBest
+      if (game.score > 0) {
+        entry = {
+          score: game.score, lines: game.lines, level: game.level,
+          timeMs: Math.round(elapsedMs), date: now, done: to === "complete"
+        }
+      }
     }
+    resultRank = 0
+    if (entry) {
+      resultRank = Engine.leaderboardInsert(leaderboard, game.mode, entry).rank
+      if (resultRank > 0) {
+        lastEntryDate = now
+        patch.leaderboardEntry = { mode: game.mode, entry: entry }
+      }
+    }
+    if (patch.sprintBestMs || patch.leaderboardEntry) settingsModified(patch)
     if (to === "complete") {
       playSfx("tetris")
       triggerBanner(isSprint ? Engine.formatTime(elapsedMs) : strings.t("complete"))
@@ -622,6 +685,7 @@ PanelWindow {
   function actionPlayOrResume() {
     focusWidget()
     styleDrawerOpen = false
+    leaderboardOpen = false
     if (!game || game.phase === "gameover" || game.phase === "complete") {
       newGame(true)
       return
@@ -639,6 +703,7 @@ PanelWindow {
       lockTimer.stop()
     } else if (game.phase === "paused" || game.phase === "ready") {
       styleDrawerOpen = false
+      leaderboardOpen = false
       game = Engine.startGame(game)
       gravityTimer.restart()
     } else if (game.phase === "gameover" || game.phase === "complete") {
@@ -828,6 +893,43 @@ PanelWindow {
         }
 
         Keys.onPressed: function(event) {
+          // Leaderboard panel has its own small key map
+          if (win.leaderboardOpen) {
+            if (event.key === Qt.Key_Escape || event.key === Qt.Key_L || event.key === Qt.Key_Backspace) {
+              win.leaderboardOpen = false
+            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_A) {
+              win.cycleLeaderboardMode(-1)
+            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_D || event.key === Qt.Key_Tab) {
+              win.cycleLeaderboardMode(1)
+            } else if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+              if (!event.isAutoRepeat) win.actionPlayOrResume()
+            }
+            event.accepted = true
+            return
+          }
+
+          var onMenu = win.gamePhase === "ready" || win.gamePhase === "gameover" || win.gamePhase === "complete"
+          if (event.key === Qt.Key_L) {
+            if (!event.isAutoRepeat && win.gamePhase !== "playing") win.openLeaderboard(win.gameMode)
+            event.accepted = true
+            return
+          }
+          if (onMenu && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3)) {
+            win.selectMode(Engine.MODE_ORDER[event.key - Qt.Key_1])
+            event.accepted = true
+            return
+          }
+          if (onMenu && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+            win.cycleMode(event.key === Qt.Key_Backtab ? -1 : 1)
+            event.accepted = true
+            return
+          }
+          if ((event.key === Qt.Key_Q || event.key === Qt.Key_Backspace) && win.gamePhase === "paused") {
+            if (!event.isAutoRepeat) win.actionMenu()
+            event.accepted = true
+            return
+          }
+
           if (event.key === Qt.Key_Escape) {
             if (win.styleDrawerOpen) {
               win.styleDrawerOpen = false
@@ -1438,7 +1540,7 @@ PanelWindow {
                 id: stateOverlay
                 anchors.fill: parent
                 radius: parent.radius
-                visible: win.gamePhase !== "playing"
+                visible: win.gamePhase !== "playing" && !win.leaderboardOpen
                 color: Util.alpha(win.wellBase, 0.62)
 
                 Column {
@@ -1476,9 +1578,9 @@ PanelWindow {
                   }
 
                   PlainText {
-                    visible: win.resultIsBest && (win.gamePhase === "gameover" || win.gamePhase === "complete")
+                    visible: (win.resultIsBest || win.resultRank > 0) && (win.gamePhase === "gameover" || win.gamePhase === "complete")
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: strings.t("newBest")
+                    text: win.resultIsBest ? strings.t("newBest") : strings.t("rank") + " #" + win.resultRank
                     color: win.accentAltColor
                     font.pixelSize: win.isLarge ? 11 : 9
                     font.bold: true
@@ -1581,16 +1683,229 @@ PanelWindow {
                     }
                   }
 
+                  // Secondary actions: back to mode menu (paused) + leaderboard
+                  Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 6
+
+                    Repeater {
+                      model: win.gamePhase === "paused" ? ["menu", "scores"] : ["scores"]
+                      delegate: Rectangle {
+                        required property string modelData
+                        width: win.isLarge ? 64 : 52
+                        height: win.isLarge ? 26 : 22
+                        radius: height / 2
+                        color: secMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                        border.width: 1
+                        border.color: secMouse.containsMouse ? Util.alpha(win.accentColor, 0.6) : Qt.rgba(1, 1, 1, 0.18)
+                        scale: secMouse.pressed ? 0.95 : 1.0
+                        Behavior on scale { NumberAnimation { duration: Style.duration(90) } }
+
+                        PlainText {
+                          anchors.centerIn: parent
+                          text: modelData === "menu" ? strings.t("menu") : strings.t("scores")
+                          color: win.textColor
+                          font.pixelSize: win.isLarge ? 10 : 8
+                          font.bold: true
+                          font.letterSpacing: 1.0
+                        }
+
+                        MouseArea {
+                          id: secMouse
+                          anchors.fill: parent
+                          hoverEnabled: true
+                          cursorShape: Qt.PointingHandCursor
+                          onClicked: {
+                            if (modelData === "menu") win.actionMenu()
+                            else win.openLeaderboard(win.gameMode)
+                          }
+                        }
+                      }
+                    }
+                  }
+
                   PlainText {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: win.gamePhase === "paused"
-                      ? strings.t("clickToFocus")
-                      : strings.t("readyHint")
+                      ? strings.t("clickToFocus") + "\n" + strings.t("pausedKeys")
+                      : strings.t("readyHint") + "\n" + strings.t("menuKeys")
                     color: win.mutedColor
                     font.pixelSize: win.isLarge ? 11 : 9
                     horizontalAlignment: Text.AlignHCenter
                     width: parent.width
                     wrapMode: Text.WordWrap
+                  }
+                }
+              }
+
+              // ---------------- LEADERBOARD PANEL ----------------
+              Rectangle {
+                id: leaderboardPanel
+                anchors.fill: parent
+                radius: parent.radius
+                visible: opacity > 0.01
+                opacity: win.leaderboardOpen ? 1.0 : 0.0
+                color: Util.alpha(win.wellBase, 0.94)
+                border.width: 1
+                border.color: Util.alpha(win.accentColor, 0.35)
+                Behavior on opacity { NumberAnimation { duration: Style.duration(150); easing.type: Easing.OutCubic } }
+
+                readonly property var entries: (win.leaderboard && win.leaderboard[win.leaderboardMode])
+                  ? win.leaderboard[win.leaderboardMode]
+                  : []
+                readonly property int rowH: win.isLarge ? 29 : 22
+
+                // Absorb clicks so the board underneath does not start a game
+                MouseArea {
+                  anchors.fill: parent
+                  enabled: win.leaderboardOpen
+                  onClicked: win.focusWidget()
+                }
+
+                Column {
+                  anchors.fill: parent
+                  anchors.margins: win.isLarge ? 11 : 8
+                  spacing: win.isLarge ? 7 : 5
+
+                  PlainText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: strings.t("leaderboard")
+                    color: win.accentColor
+                    font.pixelSize: win.isLarge ? 14 : 11
+                    font.bold: true
+                    font.letterSpacing: 1.8
+                  }
+
+                  // Mode tabs
+                  Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 4
+                    Repeater {
+                      model: Engine.MODE_ORDER
+                      delegate: Rectangle {
+                        required property string modelData
+                        readonly property bool selected: win.leaderboardMode === modelData
+                        width: Math.floor((leaderboardPanel.width - (win.isLarge ? 22 : 16) - 8) / 3)
+                        height: win.isLarge ? 22 : 18
+                        radius: height / 2
+                        color: selected ? Util.alpha(win.accentColor, 0.30) : Qt.rgba(1, 1, 1, 0.06)
+                        border.width: 1
+                        border.color: selected ? win.accentColor : Qt.rgba(1, 1, 1, 0.16)
+                        PlainText {
+                          anchors.centerIn: parent
+                          text: strings.t("mode_" + modelData)
+                          color: parent.selected ? win.textColor : win.mutedColor
+                          font.pixelSize: win.isLarge ? 9 : 7
+                          font.bold: true
+                          font.letterSpacing: 0.4
+                        }
+                        MouseArea {
+                          anchors.fill: parent
+                          cursorShape: Qt.PointingHandCursor
+                          onClicked: win.leaderboardMode = modelData
+                        }
+                      }
+                    }
+                  }
+
+                  // Top 10 rows
+                  Column {
+                    width: parent.width
+                    spacing: 0
+
+                    Repeater {
+                      model: 10
+                      delegate: Rectangle {
+                        required property int index
+                        readonly property var entry: index < leaderboardPanel.entries.length ? leaderboardPanel.entries[index] : null
+                        readonly property bool fresh: !!entry && win.lastEntryDate > 0 && entry.date === win.lastEntryDate
+                        width: parent.width
+                        height: leaderboardPanel.rowH
+                        radius: 6
+                        color: fresh
+                          ? Util.alpha(win.accentColor, 0.20)
+                          : (index % 2 === 0 ? Qt.rgba(1, 1, 1, 0.035) : "transparent")
+                        border.width: fresh ? 1 : 0
+                        border.color: Util.alpha(win.accentColor, 0.55)
+
+                        PlainText {
+                          x: 6
+                          anchors.verticalCenter: parent.verticalCenter
+                          width: win.isLarge ? 20 : 15
+                          text: String(index + 1)
+                          color: index === 0 && entry ? win.accentAltColor : win.mutedColor
+                          font.pixelSize: win.isLarge ? 11 : 9
+                          font.bold: true
+                        }
+
+                        PlainText {
+                          x: win.isLarge ? 30 : 23
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: !entry
+                            ? "—"
+                            : (win.leaderboardMode === "sprint" ? Engine.formatTime(entry.timeMs) : String(entry.score))
+                              + (entry.done ? " ✓" : "")
+                          color: entry ? win.textColor : win.mutedColor
+                          font.pixelSize: win.isLarge ? 13 : 10
+                          font.bold: !!entry
+                        }
+
+                        PlainText {
+                          anchors.right: parent.right
+                          anchors.rightMargin: 6
+                          anchors.verticalCenter: parent.verticalCenter
+                          visible: !!entry
+                          text: {
+                            if (!entry) return ""
+                            var when = entry.date > 0 ? Qt.formatDate(new Date(entry.date), "d MMM") : strings.t("earlier")
+                            if (win.isLarge && win.leaderboardMode !== "sprint" && entry.lines >= 0) {
+                              return entry.lines + " " + strings.t("linesShort") + " · " + when
+                            }
+                            return when
+                          }
+                          color: win.mutedColor
+                          font.pixelSize: win.isLarge ? 10 : 8
+                        }
+                      }
+                    }
+                  }
+
+                  PlainText {
+                    visible: leaderboardPanel.entries.length === 0
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: win.leaderboardMode === "sprint" ? strings.t("noRunsSprint") : strings.t("noRuns")
+                    color: win.mutedColor
+                    font.pixelSize: win.isLarge ? 10 : 8
+                    wrapMode: Text.WordWrap
+                  }
+
+                  Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: win.isLarge ? 96 : 76
+                    height: win.isLarge ? 26 : 22
+                    radius: height / 2
+                    color: backMouse.containsMouse ? Util.alpha(win.accentColor, 0.32) : Util.alpha(win.accentColor, 0.20)
+                    border.width: 1
+                    border.color: Util.alpha(win.accentColor, 0.7)
+                    PlainText {
+                      anchors.centerIn: parent
+                      text: strings.t("back")
+                      color: win.textColor
+                      font.pixelSize: win.isLarge ? 10 : 9
+                      font.bold: true
+                      font.letterSpacing: 1.2
+                    }
+                    MouseArea {
+                      id: backMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        win.focusWidget()
+                        win.leaderboardOpen = false
+                      }
+                    }
                   }
                 }
               }

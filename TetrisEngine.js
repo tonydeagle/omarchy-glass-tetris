@@ -538,3 +538,80 @@ function previewCells(type) {
     rows: maxY - minY + 1
   }
 }
+
+// ---------------- Local leaderboard (top 10 per mode) ----------------
+// Entry: { score, lines, level, timeMs, date, done }
+//   endless / marathon rank by score (desc), sprint ranks by timeMs (asc).
+//   Ties go to the earlier run. date is a ms timestamp (0 = unknown/imported).
+
+var LEADERBOARD_SIZE = 10
+
+function emptyLeaderboard() {
+  return { endless: [], marathon: [], sprint: [] }
+}
+
+function isValidEntry(mode, e) {
+  if (!e || typeof e !== "object") return false
+  if (mode === "sprint") return typeof e.timeMs === "number" && isFinite(e.timeMs) && e.timeMs > 0
+  return typeof e.score === "number" && isFinite(e.score) && e.score > 0
+}
+
+function cleanEntry(e) {
+  return {
+    score: Math.max(0, Math.floor(Number(e.score) || 0)),
+    lines: Math.floor(Number(e.lines) >= 0 ? Number(e.lines) : -1),
+    level: Math.max(0, Math.floor(Number(e.level) || 0)),
+    timeMs: Math.max(0, Math.round(Number(e.timeMs) || 0)),
+    date: Math.max(0, Math.floor(Number(e.date) || 0)),
+    done: !!e.done
+  }
+}
+
+function compareEntries(mode, a, b) {
+  if (mode === "sprint") {
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs
+  } else if (a.score !== b.score) {
+    return b.score - a.score
+  }
+  return a.date - b.date
+}
+
+function normalizeLeaderboard(raw) {
+  var out = emptyLeaderboard()
+  if (!raw || typeof raw !== "object") return out
+  for (var i = 0; i < MODE_ORDER.length; i++) {
+    var mode = MODE_ORDER[i]
+    var list = Array.isArray(raw[mode]) ? raw[mode] : []
+    var clean = []
+    for (var j = 0; j < list.length; j++) {
+      if (isValidEntry(mode, list[j])) clean.push(cleanEntry(list[j]))
+    }
+    clean.sort(function(a, b) { return compareEntries(mode, a, b) })
+    out[mode] = clean.slice(0, LEADERBOARD_SIZE)
+  }
+  return out
+}
+
+// Returns { board, rank } where rank is 1-based, or 0 if the entry did not make the list.
+function leaderboardInsert(board, mode, entry) {
+  var modeId = normalizeMode(mode)
+  var next = normalizeLeaderboard(board)
+  if (!isValidEntry(modeId, entry)) return { board: next, rank: 0 }
+  var e = cleanEntry(entry)
+  var list = next[modeId].slice()
+  list.push(e)
+  list.sort(function(a, b) { return compareEntries(modeId, a, b) })
+  var rank = list.indexOf(e) + 1
+  if (rank > LEADERBOARD_SIZE) rank = 0
+  next[modeId] = list.slice(0, LEADERBOARD_SIZE)
+  return { board: next, rank: rank }
+}
+
+// Seed an empty mode list from a best score/time saved before the leaderboard existed.
+function seedLeaderboard(board, highScore, marathonBest, sprintBestMs) {
+  var next = normalizeLeaderboard(board)
+  if (next.endless.length === 0 && highScore > 0) next.endless.push(cleanEntry({ score: highScore, lines: -1 }))
+  if (next.marathon.length === 0 && marathonBest > 0) next.marathon.push(cleanEntry({ score: marathonBest, lines: -1 }))
+  if (next.sprint.length === 0 && sprintBestMs > 0) next.sprint.push(cleanEntry({ timeMs: sprintBestMs, lines: 40 }))
+  return next
+}
