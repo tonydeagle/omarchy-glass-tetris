@@ -2,9 +2,10 @@
   "schemaVersion": 1,
   "id": "tonydeagle.tetris",
   "name": "Glass Tetris",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "tonydeagle",
   "description": "Modern frosted-glass mini Tetris widget pinned to the Omarchy desktop",
+  "license": "MIT",
   "kinds": ["service"],
   "entryPoints": {
     "service": "Service.qml"

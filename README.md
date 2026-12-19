@@ -17,6 +17,13 @@ A modern, frosted-glass mini Tetris desktop widget built as a native **Omarchy S
 - **Full Desktop Control** — click the widget to focus keyboard controls (auto-pauses when you click another window), drag the header bar anywhere on screen, use the tactile bottom mouse buttons, or close (`✕`) and reopen anytime.
 - **Scriptable** — show/hide, layer, size, palette, mode, effects and leaderboard are all available as `omarchy-shell` IPC commands, so you can bind them to hotkeys.
 
+## Requirements
+
+- **Omarchy** with `omarchy-shell` (Quickshell / Qt 6).
+- **Qt Multimedia** (`qt6-multimedia`) — only for the optional sound effects. The audio engine is loaded only when you unmute, so the widget works without it; if sounds stay silent after unmuting, install it with `omarchy-pkg-add qt6-multimedia` and restart the shell.
+
+No other dependencies. The plugin runs entirely inside `omarchy-shell`: it never runs shell commands, needs no network access or `sudo`, and only writes its own state file (`~/.local/state/omarchy/tetris-widget.json`).
+
 ## Installation
 
 Install directly with the Omarchy CLI:
@@ -100,6 +107,28 @@ omarchy restart shell
 ```
 
 Running `omarchy plugin update` with no ID updates every git-installed plugin at once. The update fast-forwards your local copy to the latest commit, shows you the changes before applying them, and rolls back if the new version fails validation. Your settings, best scores and Sprint times are kept.
+
+## Removal
+
+Remove the plugin and restart the shell:
+
+```bash
+omarchy plugin remove tonydeagle.tetris
+```
+
+```bash
+omarchy restart shell
+```
+
+Optionally clean up what the plugin or the optional setup steps above created:
+
+```bash
+rm -f ~/.local/state/omarchy/tetris-widget.json          # settings, best scores and leaderboard
+rm -f ~/.local/share/applications/glass-tetris.desktop   # app launcher entry
+rm -f ~/.local/share/icons/glass-tetris.svg              # launcher icon
+```
+
+If you added the blur rule to `~/.config/hypr/looknfeel.lua` or a hotkey to `~/.config/hypr/bindings.lua`, delete those lines too.
 
 ## Controls
 
