@@ -53,5 +53,16 @@
   "modeDesc_sprint": "Clear 40 lines as fast as you can",
   "effects": "Line-clear effects",
   "effectsFull": "Full",
-  "effectsLite": "Lite"
+  "effectsLite": "Lite",
+  "menu": "MENU",
+  "scores": "SCORES",
+  "back": "BACK",
+  "leaderboard": "LEADERBOARD",
+  "rank": "RANK",
+  "earlier": "earlier",
+  "linesShort": "lines",
+  "noRuns": "No runs yet — finish a game to get on the board",
+  "noRunsSprint": "No runs yet — clear 40 lines to set a time",
+  "menuKeys": "1-3 / Tab: Mode   L: Scores",
+  "pausedKeys": "Q: Menu   L: Scores"
 }
