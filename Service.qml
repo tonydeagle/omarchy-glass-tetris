@@ -150,7 +150,7 @@ Item {
   //   omarchy-shell tonydeagle.tetris palette <aurora|omarchy|cyber|sunset|frosted>
   //   omarchy-shell tonydeagle.tetris mode <endless|marathon|sprint>
   //   omarchy-shell tonydeagle.tetris effects <full|lite>
-  //   omarchy-shell tonydeagle.tetris leaderboard [endless|marathon|sprint]
+  //   omarchy-shell tonydeagle.tetris leaderboard <endless|marathon|sprint>
   ShellIpc {
     target: "tonydeagle.tetris"
 
