@@ -36,5 +36,22 @@
   "tooltipPin": "Toggle desktop layer vs. floating on top",
   "tooltipStyle": "Customize glass & color palette",
   "tooltipPause": "Pause / Resume (P)",
-  "tooltipRestart": "New Game (R)"
+  "tooltipRestart": "New Game (R)",
+  "time": "TIME",
+  "left": "LEFT",
+  "complete": "COMPLETE",
+  "newBest": "NEW BEST!",
+  "mode": "Mode",
+  "mode_endless": "ENDLESS",
+  "mode_marathon": "MARATHON",
+  "mode_sprint": "SPRINT",
+  "modeShort_endless": "Endless",
+  "modeShort_marathon": "Marathon",
+  "modeShort_sprint": "Sprint 40",
+  "modeDesc_endless": "Play forever, speed keeps rising",
+  "modeDesc_marathon": "Clear 150 lines, speed caps at Lv 15",
+  "modeDesc_sprint": "Clear 40 lines as fast as you can",
+  "effects": "Line-clear effects",
+  "effectsFull": "Full",
+  "effectsLite": "Lite"
 }
