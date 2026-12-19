@@ -54,6 +54,9 @@ PanelWindow {
 
   // Line-clear effects
   readonly property bool effectsFull: effectsMode !== "lite"
+  // Style.duration() returns 0 when `omarchy toggle animations` turned motion off;
+  // shard particles and the board shake run on timers, so gate them explicitly.
+  function motionEnabled() { return Style.duration(100) > 0 }
   readonly property int clearAnimMs: effectsFull ? 240 : 145
   property var particles: []
   property bool fxActive: false
@@ -511,7 +514,7 @@ PanelWindow {
 
   // ---- Line-clear glass shard particles ----
   function spawnClearParticles(rows, cleared) {
-    if (!effectsFull || !game || !rows || rows.length === 0) return
+    if (!effectsFull || !motionEnabled() || !game || !rows || rows.length === 0) return
     var cs = cellSize
     var colors = pieceColors
     var big = cleared >= 4
@@ -627,7 +630,7 @@ PanelWindow {
       playSfx(res.cleared >= 4 ? "tetris" : "clear")
       if (game.level > prevLevel) levelUpSfxTimer.restart()
       spawnClearParticles(game.clearingRows, res.cleared)
-      if (effectsFull && res.cleared >= 4) {
+      if (effectsFull && motionEnabled() && res.cleared >= 4) {
         shakeAnim.restart()
         glowAnim.restart()
       }

@@ -2,6 +2,17 @@
 
 All notable changes to Glass Tetris. Versions match `version` in `manifest.json`.
 
+## 1.2.1 — 2026-12-19
+
+Alignment with the Omarchy plugin / marketplace guidelines.
+
+### Changed
+- Shard particles and the Tetris board shake now respect `omarchy toggle animations` (skipped when `Style.duration()` reports motion is off).
+- `manifest.json` declares `"license": "MIT"`.
+
+### Docs
+- README: new **Requirements** section (documents the optional Qt Multimedia dependency and what the plugin does / doesn't touch) and **Removal** section with uninstall and cleanup steps.
+
 ## 1.2.0 — 2026-12-19
 
 ### Added
