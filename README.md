@@ -68,6 +68,24 @@ Keywords=tetris;widget;desktop;glass;game;
 EOF
 ```
 
+### Optional: Keyboard Shortcut
+
+Add a hotkey to show or hide the widget. Open your personal bindings from the Omarchy menu (`Super + Space` → **Setup → Keyboard → Keybindings**, which edits `~/.config/hypr/bindings.lua`) and add:
+
+```lua
+o.bind("SUPER + ALT + T", "Glass Tetris", "omarchy-shell tonydeagle.tetris toggle")
+```
+
+Save and close the editor; Omarchy reloads the bindings for you. If the key doesn't respond, log out and back in.
+
+Optionally, bind a second key to float the widget above your windows:
+
+```lua
+o.bind("SUPER + ALT + SHIFT + T", "Glass Tetris on top", "omarchy-shell tonydeagle.tetris toggleLayer")
+```
+
+> `Super + Alt + T` isn't used by Omarchy's default hotkeys. Avoid `Super + Shift + T` (btop) and `Super + Ctrl + T` (theme picker). Any other `omarchy-shell tonydeagle.tetris …` command from [IPC Commands](#ipc-commands) can be bound the same way.
+
 ## Updating
 
 Glass Tetris is installed as a git-managed shell plugin, so **Update > Omarchy** in the Omarchy menu does not update it — that updates Omarchy itself and your system packages. Update the widget with the plugin command, then restart the shell:
