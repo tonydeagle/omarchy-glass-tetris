@@ -17,7 +17,11 @@ PanelWindow {
   property bool alwaysOnTop: false
   property int savedX: -1
   property int savedY: -1
-  property int highScore: 0
+  property int highScore: 0            // Endless best score
+  property string gameMode: "endless"  // endless | marathon | sprint
+  property int marathonBest: 0
+  property int sprintBestMs: 0         // 0 = no completed sprint yet
+  property string effectsMode: "full"  // full | lite
 
   signal settingsModified(var patch)
 
@@ -27,12 +31,34 @@ PanelWindow {
   property bool dragging: false
   property bool styleDrawerOpen: false
   property bool pendingUnmuteChime: false
-  property var game: Engine.createGame(win.highScore)
+  property var game: Engine.createGame(0, "endless")
   property int renderTick: 0
+  property string observedPhase: "ready"
   property int lockMoves: 0
   property real clearFlashProgress: 0
   property string bannerText: ""
   property real bannerOpacity: 0
+
+  // Run clock (drives Sprint timer, also recorded for Marathon)
+  property real elapsedMs: 0
+  property real clockStamp: 0
+  property bool clockFrozen: false
+  property int runStartBest: 0
+  property bool resultIsBest: false
+  property real lastEndAt: 0
+
+  // Line-clear effects
+  readonly property bool effectsFull: effectsMode !== "lite"
+  readonly property int clearAnimMs: effectsFull ? 240 : 145
+  property var particles: []
+  property bool fxActive: false
+  property real fxStamp: 0
+  property real shakeX: 0
+  property real tetrisGlow: 0
+
+  readonly property var modeInfo: Engine.getMode(gameMode)
+  readonly property bool isSprint: gameMode === "sprint"
+  readonly property int lineGoal: modeInfo.lineGoal
 
   // Proportional sizing for Mini vs Large (1 size bigger)
   readonly property bool isLarge: sizeMode === "large"
@@ -77,7 +103,12 @@ PanelWindow {
 
   readonly property string gamePhase: (renderTick >= 0 && game) ? game.phase : "ready"
   readonly property int currentScore: (renderTick >= 0 && game) ? game.score : 0
-  readonly property int currentBest: Math.max(highScore, (renderTick >= 0 && game) ? game.highScore : 0)
+  readonly property int currentBest: {
+    var live = (renderTick >= 0 && game && game.mode === gameMode) ? game.highScore : 0
+    if (gameMode === "marathon") return Math.max(marathonBest, live)
+    if (gameMode === "sprint") return 0
+    return Math.max(highScore, live)
+  }
   readonly property int currentLevel: (renderTick >= 0 && game) ? game.level : 1
   readonly property int currentLines: (renderTick >= 0 && game) ? game.lines : 0
   readonly property string currentHold: (renderTick >= 0 && game) ? game.holdType : ""
@@ -185,9 +216,31 @@ PanelWindow {
   }
 
   // Brief luminous sweep before cleared rows collapse
+  // Sprint / run clock — accumulates real time only while actively playing
+  Timer {
+    id: clockTimer
+    interval: 50
+    repeat: true
+    running: win.visible && win.gamePhase === "playing" && !win.clockFrozen
+    onRunningChanged: {
+      if (running) win.clockStamp = Date.now()
+      else win.tickClock()
+    }
+    onTriggered: win.tickClock()
+  }
+
+  // Glass shard particle simulation (only runs while shards are alive)
+  Timer {
+    id: fxTimer
+    interval: 16
+    repeat: true
+    running: win.fxActive && win.visible
+    onTriggered: win.stepParticles()
+  }
+
   Timer {
     id: clearFinishTimer
-    interval: 150
+    interval: win.clearAnimMs + 10
     repeat: false
     onTriggered: {
       var prevPhase = win.game.phase
@@ -207,9 +260,29 @@ PanelWindow {
     property: "clearFlashProgress"
     from: 0.0
     to: 1.0
-    duration: Style.duration(145)
-    easing.type: Easing.OutCubic
+    duration: Style.duration(win.clearAnimMs)
+    easing.type: win.effectsFull ? Easing.InOutQuad : Easing.OutCubic
     onRunningChanged: if (running) boardCanvas.requestPaint()
+  }
+
+  // Tetris impact: quick horizontal board shake + accent rim glow
+  SequentialAnimation {
+    id: shakeAnim
+    NumberAnimation { target: win; property: "shakeX"; to: -5; duration: Style.duration(35); easing.type: Easing.OutQuad }
+    NumberAnimation { target: win; property: "shakeX"; to: 4; duration: Style.duration(55); easing.type: Easing.InOutQuad }
+    NumberAnimation { target: win; property: "shakeX"; to: -3; duration: Style.duration(50); easing.type: Easing.InOutQuad }
+    NumberAnimation { target: win; property: "shakeX"; to: 1.5; duration: Style.duration(45); easing.type: Easing.InOutQuad }
+    NumberAnimation { target: win; property: "shakeX"; to: 0; duration: Style.duration(45); easing.type: Easing.OutQuad }
+  }
+
+  NumberAnimation {
+    id: glowAnim
+    target: win
+    property: "tetrisGlow"
+    from: 1.0
+    to: 0.0
+    duration: Style.duration(560)
+    easing.type: Easing.OutCubic
   }
 
   onClearFlashProgressChanged: if (game && game.clearingRows.length > 0) boardCanvas.requestPaint()
@@ -234,10 +307,23 @@ PanelWindow {
   }
 
   onHighScoreChanged: {
-    if (game && highScore > game.highScore) {
+    if (game && game.mode === "endless" && highScore > game.highScore) {
       game.highScore = highScore
       renderTick++
     }
+  }
+
+  onMarathonBestChanged: {
+    if (game && game.mode === "marathon" && marathonBest > game.highScore) {
+      game.highScore = marathonBest
+      renderTick++
+    }
+  }
+
+  // Switching mode (style drawer, overlay pills or IPC) starts a fresh run in that mode
+  onGameModeChanged: {
+    if (game && game.mode === gameMode) return
+    newGame(false)
   }
 
   onPaletteIdChanged: boardCanvas.requestPaint()
@@ -297,9 +383,155 @@ PanelWindow {
   }
 
   function persistHighScoreIfNeeded() {
-    if (game && game.highScore > win.highScore) {
+    if (!game) return
+    if (game.mode === "endless" && game.highScore > win.highScore) {
       win.settingsModified({ highScore: game.highScore })
+    } else if (game.mode === "marathon" && game.highScore > win.marathonBest) {
+      win.settingsModified({ marathonBest: game.highScore })
     }
+  }
+
+  function modeBestScore() {
+    var stored = gameMode === "marathon" ? marathonBest : (gameMode === "sprint" ? 0 : highScore)
+    var live = (game && game.mode === gameMode && gameMode !== "sprint") ? game.highScore : 0
+    return Math.max(stored, live)
+  }
+
+  // Fresh run in the current mode; startPlaying=false leaves it on the ready screen
+  function newGame(startPlaying) {
+    lockTimer.stop()
+    clearFinishTimer.stop()
+    clearFlashAnim.stop()
+    clearFlashProgress = 0
+    var best = modeBestScore()
+    game = startPlaying ? Engine.restartGame(best, gameMode) : Engine.createGame(best, gameMode)
+    lockMoves = 0
+    elapsedMs = 0
+    clockStamp = Date.now()
+    clockFrozen = false
+    runStartBest = best
+    resultIsBest = false
+    if (startPlaying) gravityTimer.restart()
+    syncAndPaint()
+  }
+
+  function selectMode(mode) {
+    var clean = Engine.normalizeMode(mode)
+    if (clean === gameMode) return
+    settingsModified({ gameMode: clean })
+  }
+
+  function tickClock() {
+    var now = Date.now()
+    if (!clockFrozen && clockStamp > 0) elapsedMs += Math.max(0, now - clockStamp)
+    clockStamp = now
+  }
+
+  function onPhaseTransition(from, to) {
+    if (to !== "gameover" && to !== "complete") return
+    lastEndAt = Date.now()
+    if (!clockFrozen) {
+      tickClock()
+      clockFrozen = true
+    }
+    if (game.mode === "sprint") {
+      resultIsBest = to === "complete" && (sprintBestMs <= 0 || elapsedMs < sprintBestMs)
+      if (resultIsBest) settingsModified({ sprintBestMs: Math.max(1, Math.round(elapsedMs)) })
+    } else {
+      resultIsBest = game.score > 0 && game.score > runStartBest
+    }
+    if (to === "complete") {
+      playSfx("tetris")
+      triggerBanner(isSprint ? Engine.formatTime(elapsedMs) : strings.t("complete"))
+    }
+  }
+
+  // ---- Line-clear glass shard particles ----
+  function spawnClearParticles(rows, cleared) {
+    if (!effectsFull || !game || !rows || rows.length === 0) return
+    var cs = cellSize
+    var colors = pieceColors
+    var big = cleared >= 4
+    var perCell = big ? 3 : 2
+    var list = particles.slice()
+    var centerX = Engine.COLS * cs / 2
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      for (var c = 0; c < Engine.COLS; c++) {
+        var type = game.board[r] ? game.board[r][c] : ""
+        var hex = String(colors[type] || accentColor)
+        var px = (c + 0.5) * cs
+        var py = (r + 0.5) * cs
+        var outward = (px - centerX) / centerX
+        for (var k = 0; k < perCell; k++) {
+          list.push({
+            x: px + (Math.random() - 0.5) * cs * 0.6,
+            y: py + (Math.random() - 0.5) * cs * 0.6,
+            vx: outward * (60 + Math.random() * 120) + (Math.random() - 0.5) * 140,
+            vy: -(70 + Math.random() * (big ? 260 : 170)),
+            g: 620,
+            size: cs * (0.16 + Math.random() * 0.22),
+            rot: Math.random() * Math.PI,
+            vr: (Math.random() - 0.5) * 14,
+            age: 0,
+            life: 520 + Math.random() * (big ? 520 : 340),
+            color: hex,
+            spark: false
+          })
+        }
+        // Occasional bright white sparkle
+        if (Math.random() < (big ? 0.6 : 0.3)) {
+          list.push({
+            x: px, y: py,
+            vx: (Math.random() - 0.5) * 220,
+            vy: -(40 + Math.random() * 160),
+            g: 260,
+            size: cs * (0.08 + Math.random() * 0.08),
+            rot: 0, vr: 0, age: 0,
+            life: 320 + Math.random() * 280,
+            color: "#ffffff",
+            spark: true
+          })
+        }
+      }
+    }
+    // Keep the simulation light even on rapid combos
+    if (list.length > 360) list = list.slice(list.length - 360)
+    particles = list
+    fxStamp = Date.now()
+    fxActive = true
+  }
+
+  function stepParticles() {
+    var now = Date.now()
+    var dt = Math.min(0.05, Math.max(0, (now - fxStamp) / 1000))
+    fxStamp = now
+    var alive = []
+    var limitY = Engine.ROWS * cellSize + cellSize
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i]
+      p.age += dt * 1000
+      if (p.age >= p.life || p.y > limitY) continue
+      p.vy += p.g * dt
+      p.vx *= (1 - 1.2 * dt)
+      p.x += p.vx * dt
+      p.y += p.vy * dt
+      p.rot += p.vr * dt
+      alive.push(p)
+    }
+    particles = alive
+    if (alive.length === 0) fxActive = false
+    fxCanvas.requestPaint()
+  }
+
+  function clearEffects() {
+    particles = []
+    fxActive = false
+    shakeAnim.stop()
+    glowAnim.stop()
+    shakeX = 0
+    tetrisGlow = 0
+    fxCanvas.requestPaint()
   }
 
   function triggerBanner(text) {
@@ -309,6 +541,12 @@ PanelWindow {
   }
 
   function syncAndPaint() {
+    var ph = game ? game.phase : "ready"
+    if (ph !== observedPhase) {
+      var from = observedPhase
+      observedPhase = ph
+      onPhaseTransition(from, ph)
+    }
     persistHighScoreIfNeeded()
     renderTick++
     boardCanvas.requestPaint()
@@ -318,8 +556,18 @@ PanelWindow {
     lockTimer.stop()
     lockMoves = 0
     if (res && res.cleared > 0) {
+      // Stop the run clock the instant the goal line locks
+      if (game.goalReached && !clockFrozen) {
+        tickClock()
+        clockFrozen = true
+      }
       playSfx(res.cleared >= 4 ? "tetris" : "clear")
       if (game.level > prevLevel) levelUpSfxTimer.restart()
+      spawnClearParticles(game.clearingRows, res.cleared)
+      if (effectsFull && res.cleared >= 4) {
+        shakeAnim.restart()
+        glowAnim.restart()
+      }
       triggerBanner(game.lastBanner)
       clearFlashProgress = 0
       clearFlashAnim.restart()
@@ -374,12 +622,11 @@ PanelWindow {
   function actionPlayOrResume() {
     focusWidget()
     styleDrawerOpen = false
-    if (!game || game.phase === "gameover") {
-      game = Engine.restartGame(win.currentBest)
-      lockMoves = 0
-    } else {
-      game = Engine.startGame(game)
+    if (!game || game.phase === "gameover" || game.phase === "complete") {
+      newGame(true)
+      return
     }
+    game = Engine.startGame(game)
     gravityTimer.restart()
     syncAndPaint()
   }
@@ -394,11 +641,10 @@ PanelWindow {
       styleDrawerOpen = false
       game = Engine.startGame(game)
       gravityTimer.restart()
-    } else if (game.phase === "gameover") {
+    } else if (game.phase === "gameover" || game.phase === "complete") {
       styleDrawerOpen = false
-      game = Engine.restartGame(win.currentBest)
-      lockMoves = 0
-      gravityTimer.restart()
+      newGame(true)
+      return
     }
     syncAndPaint()
   }
@@ -406,12 +652,8 @@ PanelWindow {
   function actionRestart() {
     focusWidget()
     styleDrawerOpen = false
-    lockTimer.stop()
-    clearFinishTimer.stop()
-    game = Engine.restartGame(win.currentBest)
-    lockMoves = 0
-    gravityTimer.restart()
-    syncAndPaint()
+    clearEffects()
+    newGame(true)
   }
 
   function actionMove(dx, dy) {
@@ -442,7 +684,9 @@ PanelWindow {
       actionPlayOrResume()
       return
     }
-    if (game.phase === "gameover") {
+    if (game.phase === "gameover" || game.phase === "complete") {
+      // Ignore the tail of a hard-drop burst so the result screen is not skipped
+      if (Date.now() - lastEndAt < 700) return
       actionRestart()
       return
     }
@@ -943,6 +1187,7 @@ PanelWindow {
               border.width: 1
               border.color: Qt.rgba(1, 1, 1, 0.14)
               clip: true
+              transform: Translate { x: win.shakeX }
 
               Canvas {
                 id: boardCanvas
@@ -975,7 +1220,7 @@ PanelWindow {
 
                   if (!g) return
 
-                  function drawGlassCell(col, row, hex, alpha, isGhost) {
+                  function drawGlassCell(col, row, hex, alpha, isGhost, cellScale) {
                     if (row < 0 || row >= Engine.ROWS || col < 0 || col >= Engine.COLS) return
                     var pad = cs >= 22 ? 1.6 : 1.3
                     var bx = col * cs + pad
@@ -983,6 +1228,15 @@ PanelWindow {
                     var bw = cs - pad * 2
                     var bh = cs - pad * 2
                     var rad = cs >= 22 ? 5.2 : 4.2
+                    if (cellScale !== undefined && cellScale < 1) {
+                      var sc = Math.max(0, cellScale)
+                      if (sc <= 0.02) return
+                      bx += bw * (1 - sc) / 2
+                      by += bh * (1 - sc) / 2
+                      bw *= sc
+                      bh *= sc
+                      rad *= sc
+                    }
 
                     ctx.save()
                     ctx.globalAlpha = alpha
@@ -1034,15 +1288,44 @@ PanelWindow {
                   }
 
                   // Locked board tiles
+                  var fp = win.clearFlashProgress
+                  var fancy = win.effectsFull
                   for (var r = 0; r < Engine.ROWS; r++) {
                     var isClearing = !!clearingMap[r]
                     for (var c = 0; c < Engine.COLS; c++) {
                       var cellType = g.board[r][c]
                       if (!cellType) continue
                       var tileHex = colors[cellType] || "#38e8ff"
-                      drawGlassCell(c, r, tileHex, isClearing ? (1.0 - win.clearFlashProgress * 0.5) : 0.92, false)
+                      if (isClearing && fancy) {
+                        // Dissolve from the centre outward: inner cells shatter first
+                        var dist = Math.abs(c + 0.5 - Engine.COLS / 2) / (Engine.COLS / 2)
+                        var local = Math.max(0, Math.min(1, (fp - dist * 0.42) / 0.58))
+                        var bright = Qt.lighter(tileHex, 1.0 + 0.55 * Math.sin(Math.min(1, fp * 2.2) * Math.PI * 0.5)).toString()
+                        drawGlassCell(c, r, bright, 1.0 - local * 0.85, false, 1.0 - local * local)
+                      } else {
+                        drawGlassCell(c, r, tileHex, isClearing ? (1.0 - fp * 0.5) : 0.92, false)
+                      }
                     }
-                    if (isClearing) {
+                    if (isClearing && fancy) {
+                      // Horizontal light beam that expands from the centre of the row
+                      ctx.save()
+                      var beamA = Math.sin(Math.min(1, fp * 1.1) * Math.PI) * 0.9
+                      var halfW = (width / 2) * Math.min(1, 0.2 + fp * 1.7)
+                      var midX = width / 2
+                      var halo = ctx.createLinearGradient(0, r * cs - cs * 0.4, 0, r * cs + cs * 1.4)
+                      halo.addColorStop(0.0, Util.alpha(win.accentColor, 0).toString())
+                      halo.addColorStop(0.5, Util.alpha(win.accentColor, beamA * 0.32).toString())
+                      halo.addColorStop(1.0, Util.alpha(win.accentColor, 0).toString())
+                      ctx.fillStyle = halo
+                      ctx.fillRect(0, r * cs - cs * 0.4, width, cs * 1.8)
+                      var beam = ctx.createLinearGradient(midX - halfW, 0, midX + halfW, 0)
+                      beam.addColorStop(0.0, "rgba(255, 255, 255, 0)")
+                      beam.addColorStop(0.5, "rgba(255, 255, 255, " + beamA.toFixed(3) + ")")
+                      beam.addColorStop(1.0, "rgba(255, 255, 255, 0)")
+                      ctx.fillStyle = beam
+                      ctx.fillRect(midX - halfW, r * cs + cs * 0.3, halfW * 2, cs * 0.4)
+                      ctx.restore()
+                    } else if (isClearing) {
                       ctx.save()
                       var flashAlpha = Math.sin(win.clearFlashProgress * Math.PI) * 0.85
                       ctx.fillStyle = "rgba(255, 255, 255, " + flashAlpha.toFixed(3) + ")"
@@ -1069,6 +1352,50 @@ PanelWindow {
                     }
                   }
                 }
+              }
+
+              // Glass shard particles from line clears (drawn above the board)
+              Canvas {
+                id: fxCanvas
+                anchors.fill: parent
+                renderStrategy: Canvas.Cooperative
+                visible: win.effectsFull
+
+                onPaint: {
+                  var ctx = getContext("2d")
+                  ctx.clearRect(0, 0, width, height)
+                  var list = win.particles
+                  for (var i = 0; i < list.length; i++) {
+                    var p = list[i]
+                    var t = p.age / p.life
+                    var a = Math.max(0, 1 - t * t)
+                    var sz = p.size * (p.spark ? 1 : (1 - t * 0.35))
+                    ctx.save()
+                    ctx.globalAlpha = a
+                    ctx.translate(p.x, p.y)
+                    ctx.rotate(p.rot)
+                    if (p.spark) {
+                      ctx.fillStyle = "rgba(255, 255, 255, 0.95)"
+                      ctx.fillRect(-sz / 2, -sz / 2, sz, sz)
+                    } else {
+                      ctx.fillStyle = p.color
+                      ctx.fillRect(-sz / 2, -sz * 0.35, sz, sz * 0.7)
+                      ctx.fillStyle = "rgba(255, 255, 255, 0.55)"
+                      ctx.fillRect(-sz / 2, -sz * 0.35, sz, sz * 0.2)
+                    }
+                    ctx.restore()
+                  }
+                }
+              }
+
+              // Tetris rim glow
+              Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: Util.alpha(win.accentColor, win.tetrisGlow * 0.10)
+                border.width: 2
+                border.color: Util.alpha(win.accentColor, win.tetrisGlow * 0.9)
+                visible: win.tetrisGlow > 0.01
               }
 
               // Click on playfield focuses (and resumes if paused/ready)
@@ -1123,20 +1450,97 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: win.gamePhase === "gameover"
                       ? strings.t("gameover")
-                      : (win.gamePhase === "paused" ? strings.t("paused") : strings.t("title"))
-                    color: win.gamePhase === "gameover" ? "#fb7185" : win.textColor
+                      : (win.gamePhase === "complete"
+                        ? strings.t("complete")
+                        : (win.gamePhase === "paused" ? strings.t("paused") : strings.t("title")))
+                    color: win.gamePhase === "gameover"
+                      ? "#fb7185"
+                      : (win.gamePhase === "complete" ? win.accentColor : win.textColor)
                     font.pixelSize: win.isLarge ? 19 : 15
                     font.bold: true
                     font.letterSpacing: 2.2
                   }
 
+                  // Run result: time for Sprint, score otherwise
                   PlainText {
-                    visible: win.gamePhase === "gameover"
+                    visible: win.gamePhase === "gameover" || win.gamePhase === "complete"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: strings.t("score") + " " + win.currentScore
+                    text: win.isSprint
+                      ? (win.gamePhase === "complete"
+                        ? strings.t("time") + " " + Engine.formatTime(win.elapsedMs)
+                        : strings.t("lines") + " " + win.currentLines + "/" + win.lineGoal)
+                      : strings.t("score") + " " + win.currentScore
                     color: win.accentColor
                     font.pixelSize: win.isLarge ? 14 : 12
                     font.bold: true
+                  }
+
+                  PlainText {
+                    visible: win.resultIsBest && (win.gamePhase === "gameover" || win.gamePhase === "complete")
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: strings.t("newBest")
+                    color: win.accentAltColor
+                    font.pixelSize: win.isLarge ? 11 : 9
+                    font.bold: true
+                    font.letterSpacing: 1.6
+                  }
+
+                  // Game mode picker (between runs)
+                  Column {
+                    visible: win.gamePhase === "ready" || win.gamePhase === "gameover" || win.gamePhase === "complete"
+                    width: parent.width
+                    spacing: win.isLarge ? 6 : 4
+
+                    Row {
+                      id: modeRow
+                      anchors.horizontalCenter: parent.horizontalCenter
+                      spacing: 4
+
+                      Repeater {
+                        model: Engine.MODE_ORDER
+                        delegate: Rectangle {
+                          required property string modelData
+                          readonly property bool selected: win.gameMode === modelData
+                          width: Math.floor((stateOverlay.width - 24 - 8) / 3)
+                          height: win.isLarge ? 24 : 20
+                          radius: height / 2
+                          color: selected
+                            ? Util.alpha(win.accentColor, 0.30)
+                            : (modeMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
+                          border.width: 1
+                          border.color: selected ? win.accentColor : Qt.rgba(1, 1, 1, 0.16)
+
+                          PlainText {
+                            anchors.centerIn: parent
+                            text: strings.t("mode_" + modelData)
+                            color: parent.selected ? win.textColor : win.mutedColor
+                            font.pixelSize: win.isLarge ? 9 : 7
+                            font.bold: true
+                            font.letterSpacing: 0.4
+                          }
+
+                          MouseArea {
+                            id: modeMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                              win.focusWidget()
+                              win.selectMode(modelData)
+                            }
+                          }
+                        }
+                      }
+                    }
+
+                    PlainText {
+                      width: parent.width
+                      horizontalAlignment: Text.AlignHCenter
+                      text: strings.t("modeDesc_" + win.gameMode)
+                      color: win.mutedColor
+                      font.pixelSize: win.isLarge ? 10 : 8
+                      wrapMode: Text.WordWrap
+                    }
                   }
 
                   // Tactile Glass CTA Button
@@ -1156,7 +1560,7 @@ PanelWindow {
 
                     PlainText {
                       anchors.centerIn: parent
-                      text: win.gamePhase === "gameover"
+                      text: (win.gamePhase === "gameover" || win.gamePhase === "complete")
                         ? strings.t("restart")
                         : (win.gamePhase === "paused" ? strings.t("resume") : strings.t("play"))
                       color: win.textColor
@@ -1171,7 +1575,7 @@ PanelWindow {
                       hoverEnabled: true
                       cursorShape: Qt.PointingHandCursor
                       onClicked: {
-                        if (win.gamePhase === "gameover") win.actionRestart()
+                        if (win.gamePhase === "gameover" || win.gamePhase === "complete") win.actionRestart()
                         else win.actionPlayOrResume()
                       }
                     }
@@ -1307,7 +1711,7 @@ PanelWindow {
                   spacing: win.isLarge ? 2 : 1
 
                   PlainText {
-                    text: strings.t("score")
+                    text: win.isSprint ? strings.t("time") : strings.t("score")
                     color: win.mutedColor
                     font.pixelSize: win.isLarge ? 10 : 8
                     font.bold: true
@@ -1315,7 +1719,7 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                   }
                   PlainText {
-                    text: String(win.currentScore)
+                    text: win.isSprint ? Engine.formatTime(win.elapsedMs) : String(win.currentScore)
                     color: win.textColor
                     font.pixelSize: win.isLarge ? 17 : 13
                     font.bold: true
@@ -1346,7 +1750,9 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                   }
                   PlainText {
-                    text: String(win.currentBest)
+                    text: win.isSprint
+                      ? (win.sprintBestMs > 0 ? Engine.formatTime(win.sprintBestMs) : "--")
+                      : String(win.currentBest)
                     color: win.accentColor
                     font.pixelSize: win.isLarge ? 16 : 12
                     font.bold: true
@@ -1364,50 +1770,76 @@ PanelWindow {
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.10)
 
-                Row {
+                Column {
                   anchors.centerIn: parent
-                  spacing: win.isLarge ? 14 : 10
+                  spacing: win.isLarge ? 5 : 3
 
-                  Column {
-                    spacing: 2
-                    PlainText {
-                      text: strings.t("level")
-                      color: win.mutedColor
-                      font.pixelSize: win.isLarge ? 10 : 8
-                      font.bold: true
-                      anchors.horizontalCenter: parent.horizontalCenter
+                  Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: win.isLarge ? 14 : 10
+
+                    Column {
+                      spacing: 2
+                      PlainText {
+                        // Sprint has fixed speed, so show lines remaining instead of level
+                        text: win.isSprint ? strings.t("left") : strings.t("level")
+                        color: win.mutedColor
+                        font.pixelSize: win.isLarge ? 10 : 8
+                        font.bold: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                      }
+                      PlainText {
+                        text: win.isSprint
+                          ? String(Math.max(0, win.lineGoal - win.currentLines))
+                          : String(win.currentLevel)
+                        color: win.textColor
+                        font.pixelSize: win.isLarge ? 17 : 13
+                        font.bold: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                      }
                     }
-                    PlainText {
-                      text: String(win.currentLevel)
-                      color: win.textColor
-                      font.pixelSize: win.isLarge ? 17 : 13
-                      font.bold: true
-                      anchors.horizontalCenter: parent.horizontalCenter
+
+                    Rectangle {
+                      width: 1
+                      height: win.isLarge ? 32 : 24
+                      anchors.verticalCenter: parent.verticalCenter
+                      color: Qt.rgba(1, 1, 1, 0.12)
+                    }
+
+                    Column {
+                      spacing: 2
+                      PlainText {
+                        text: strings.t("lines")
+                        color: win.mutedColor
+                        font.pixelSize: win.isLarge ? 10 : 8
+                        font.bold: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                      }
+                      PlainText {
+                        text: String(win.currentLines)
+                        color: win.textColor
+                        font.pixelSize: win.isLarge ? 17 : 13
+                        font.bold: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                      }
                     }
                   }
 
+                  // Goal progress bar (Marathon / Sprint)
                   Rectangle {
-                    width: 1
-                    height: win.isLarge ? 32 : 24
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Qt.rgba(1, 1, 1, 0.12)
-                  }
+                    visible: win.lineGoal > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: win.sideW - (win.isLarge ? 24 : 18)
+                    height: 3
+                    radius: 1.5
+                    color: Qt.rgba(1, 1, 1, 0.10)
 
-                  Column {
-                    spacing: 2
-                    PlainText {
-                      text: strings.t("lines")
-                      color: win.mutedColor
-                      font.pixelSize: win.isLarge ? 10 : 8
-                      font.bold: true
-                      anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                    PlainText {
-                      text: String(win.currentLines)
-                      color: win.textColor
-                      font.pixelSize: win.isLarge ? 17 : 13
-                      font.bold: true
-                      anchors.horizontalCenter: parent.horizontalCenter
+                    Rectangle {
+                      height: parent.height
+                      radius: parent.radius
+                      width: parent.width * Math.min(1, win.lineGoal > 0 ? win.currentLines / win.lineGoal : 0)
+                      color: win.accentColor
+                      Behavior on width { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
                     }
                   }
                 }
@@ -1713,6 +2145,98 @@ PanelWindow {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
                   onClicked: win.toggleSound()
+                }
+              }
+            }
+          }
+
+          // Game Mode Row (switching starts a fresh run in that mode)
+          Column {
+            width: parent.width
+            spacing: 5
+            PlainText {
+              text: strings.t("mode")
+              color: win.mutedColor
+              font.pixelSize: 9
+              font.bold: true
+              font.letterSpacing: 1.2
+            }
+            Row {
+              width: parent.width
+              spacing: 6
+              Repeater {
+                model: Engine.MODE_ORDER
+                delegate: Rectangle {
+                  required property string modelData
+                  readonly property bool selected: win.gameMode === modelData
+                  width: Math.floor((styleContent.width - 12) / 3)
+                  height: 24
+                  radius: 8
+                  color: selected ? Util.alpha(win.accentColor, 0.26) : Qt.rgba(1, 1, 1, 0.07)
+                  border.width: 1
+                  border.color: selected ? win.accentColor : Qt.rgba(1, 1, 1, 0.13)
+
+                  PlainText {
+                    anchors.centerIn: parent
+                    text: strings.t("modeShort_" + modelData)
+                    color: win.textColor
+                    font.pixelSize: 10
+                    font.bold: selected
+                  }
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.selectMode(modelData)
+                  }
+                }
+              }
+            }
+          }
+
+          // Line-clear Effects Row
+          Column {
+            width: parent.width
+            spacing: 5
+            PlainText {
+              text: strings.t("effects")
+              color: win.mutedColor
+              font.pixelSize: 9
+              font.bold: true
+              font.letterSpacing: 1.2
+            }
+            Row {
+              width: parent.width
+              spacing: 6
+              Repeater {
+                model: [
+                  { id: "full", label: strings.t("effectsFull") },
+                  { id: "lite", label: strings.t("effectsLite") }
+                ]
+                delegate: Rectangle {
+                  required property var modelData
+                  readonly property bool selected: win.effectsMode === modelData.id
+                  width: Math.floor((styleContent.width - 6) / 2)
+                  height: 24
+                  radius: 8
+                  color: selected ? Util.alpha(win.accentColor, 0.26) : Qt.rgba(1, 1, 1, 0.07)
+                  border.width: 1
+                  border.color: selected ? win.accentColor : Qt.rgba(1, 1, 1, 0.13)
+
+                  PlainText {
+                    anchors.centerIn: parent
+                    text: modelData.label
+                    color: win.textColor
+                    font.pixelSize: 10
+                    font.bold: selected
+                  }
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      if (modelData.id === "lite") win.clearEffects()
+                      win.settingsModified({ effectsMode: modelData.id })
+                    }
+                  }
                 }
               }
             }

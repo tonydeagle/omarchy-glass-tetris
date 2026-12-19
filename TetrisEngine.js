@@ -74,6 +74,35 @@ var I_KICKS = {
   "0>3": [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]]
 }
 
+// Game modes
+//   endless  — classic play forever, speed keeps climbing
+//   marathon — clear 150 lines, speed caps at level 15
+//   sprint   — clear 40 lines as fast as possible at level 1 gravity
+var MODE_ORDER = ["endless", "marathon", "sprint"]
+
+var MODES = {
+  endless:  { id: "endless",  lineGoal: 0,   maxLevel: 0 },
+  marathon: { id: "marathon", lineGoal: 150, maxLevel: 15 },
+  sprint:   { id: "sprint",   lineGoal: 40,  maxLevel: 1 }
+}
+
+function getMode(id) {
+  return MODES[id] || MODES.endless
+}
+
+function normalizeMode(id) {
+  return MODES[id] ? id : "endless"
+}
+
+// 83456 ms -> "1:23.45"
+function formatTime(ms) {
+  var total = Math.max(0, Math.floor(Number(ms) || 0))
+  var cs = Math.floor(total / 10) % 100
+  var sec = Math.floor(total / 1000) % 60
+  var min = Math.floor(total / 60000)
+  return min + ":" + (sec < 10 ? "0" : "") + sec + "." + (cs < 10 ? "0" : "") + cs
+}
+
 var PALETTE_ORDER = ["aurora", "omarchy", "cyber", "sunset", "frosted"]
 
 var PALETTES = {
@@ -249,8 +278,12 @@ function spawnPiece(game) {
   }
 }
 
-function createGame(highScore) {
+function createGame(highScore, mode) {
+  var modeId = normalizeMode(mode)
   var game = {
+    mode: modeId,
+    lineGoal: getMode(modeId).lineGoal,
+    goalReached: false,
     board: makeEmptyBoard(),
     queue: refillQueue([]),
     current: null,
@@ -262,7 +295,7 @@ function createGame(highScore) {
     level: 1,
     combo: -1,
     backToBack: false,
-    phase: "ready", // ready | playing | paused | gameover
+    phase: "ready", // ready | playing | paused | gameover | complete
     clearingRows: [],
     lastBanner: "",
     lastBannerSeq: 0
@@ -272,8 +305,8 @@ function createGame(highScore) {
 }
 
 function startGame(game) {
-  if (game.phase === "gameover" || !game.current) {
-    var fresh = createGame(game.highScore)
+  if (game.phase === "gameover" || game.phase === "complete" || !game.current) {
+    var fresh = createGame(game.highScore, game.mode)
     fresh.phase = "playing"
     return fresh
   }
@@ -281,8 +314,8 @@ function startGame(game) {
   return game
 }
 
-function restartGame(highScore) {
-  var fresh = createGame(highScore)
+function restartGame(highScore, mode) {
+  var fresh = createGame(highScore, mode)
   fresh.phase = "playing"
   return fresh
 }
@@ -423,7 +456,11 @@ function applyLineScore(game, count) {
   game.score += pts
   if (game.score > game.highScore) game.highScore = game.score
   game.lines += count
-  game.level = Math.floor(game.lines / 10) + 1
+  var lvl = Math.floor(game.lines / 10) + 1
+  var maxLevel = getMode(game.mode).maxLevel
+  if (maxLevel > 0) lvl = Math.min(lvl, maxLevel)
+  game.level = lvl
+  if (game.lineGoal > 0 && game.lines >= game.lineGoal) game.goalReached = true
   game.lastBanner = label + " +" + pts
   game.lastBannerSeq += 1
 }
@@ -445,7 +482,11 @@ function finishLineClear(game) {
   }
   game.board = nextBoard
   game.clearingRows = []
-  if (game.phase === "playing") {
+  if (game.goalReached) {
+    game.current = null
+    game.phase = "complete"
+  } else if (game.phase !== "gameover") {
+    // Spawn even when paused mid-clear so resuming continues the same game
     spawnPiece(game)
   }
   return true

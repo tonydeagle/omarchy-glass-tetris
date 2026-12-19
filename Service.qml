@@ -21,8 +21,14 @@ Item {
   property bool alwaysOnTop: false
   property int savedX: -1
   property int savedY: -1
-  property int highScore: 0
+  property int highScore: 0          // Endless best score
+  property string gameMode: "endless" // endless | marathon | sprint
+  property int marathonBest: 0
+  property int sprintBestMs: 0       // 0 = no completed sprint yet
+  property string effectsMode: "full" // full | lite
   property bool loaded: false
+
+  readonly property var validModes: ["endless", "marathon", "sprint"]
 
   function applyStateText(raw) {
     if (!raw || !raw.trim()) {
@@ -43,6 +49,14 @@ Item {
       if (typeof data.highScore === "number" && isFinite(data.highScore) && data.highScore >= 0) {
         highScore = Math.max(highScore, Math.floor(data.highScore))
       }
+      if (validModes.indexOf(data.gameMode) !== -1) gameMode = data.gameMode
+      if (typeof data.marathonBest === "number" && isFinite(data.marathonBest) && data.marathonBest >= 0) {
+        marathonBest = Math.max(marathonBest, Math.floor(data.marathonBest))
+      }
+      if (typeof data.sprintBestMs === "number" && isFinite(data.sprintBestMs) && data.sprintBestMs > 0) {
+        sprintBestMs = Math.round(data.sprintBestMs)
+      }
+      if (data.effectsMode === "full" || data.effectsMode === "lite") effectsMode = data.effectsMode
     } catch (e) {
       console.warn("tonydeagle.tetris: failed to parse state json:", e)
     }
@@ -59,7 +73,11 @@ Item {
       alwaysOnTop: alwaysOnTop,
       x: savedX,
       y: savedY,
-      highScore: highScore
+      highScore: highScore,
+      gameMode: gameMode,
+      marathonBest: marathonBest,
+      sprintBestMs: sprintBestMs,
+      effectsMode: effectsMode
     }
     stateFile.setText(JSON.stringify(payload, null, 2) + "\n")
   }
@@ -75,6 +93,13 @@ Item {
     if (typeof patch.x === "number") savedX = Math.round(patch.x)
     if (typeof patch.y === "number") savedY = Math.round(patch.y)
     if (typeof patch.highScore === "number") highScore = Math.max(highScore, Math.floor(patch.highScore))
+    if (validModes.indexOf(patch.gameMode) !== -1) gameMode = patch.gameMode
+    if (typeof patch.marathonBest === "number") marathonBest = Math.max(marathonBest, Math.floor(patch.marathonBest))
+    if (typeof patch.sprintBestMs === "number" && patch.sprintBestMs > 0) {
+      var t = Math.round(patch.sprintBestMs)
+      if (sprintBestMs <= 0 || t < sprintBestMs) sprintBestMs = t
+    }
+    if (patch.effectsMode === "full" || patch.effectsMode === "lite") effectsMode = patch.effectsMode
     saveState()
   }
 
@@ -100,6 +125,10 @@ Item {
     savedX: service.savedX
     savedY: service.savedY
     highScore: service.highScore
+    gameMode: service.gameMode
+    marathonBest: service.marathonBest
+    sprintBestMs: service.sprintBestMs
+    effectsMode: service.effectsMode
     onSettingsModified: function(patch) { service.mergeSettings(patch) }
   }
 
@@ -110,6 +139,8 @@ Item {
   //   omarchy-shell tonydeagle.tetris size <mini|large>
   //   omarchy-shell tonydeagle.tetris resetPosition
   //   omarchy-shell tonydeagle.tetris palette <aurora|omarchy|cyber|sunset|frosted>
+  //   omarchy-shell tonydeagle.tetris mode <endless|marathon|sprint>
+  //   omarchy-shell tonydeagle.tetris effects <full|lite>
   ShellIpc {
     target: "tonydeagle.tetris"
 
@@ -156,6 +187,20 @@ Item {
         return "invalid palette"
       }
       service.mergeSettings({ paletteId: clean })
+      return clean
+    }
+
+    function mode(name: string): string {
+      var clean = String(name || "").trim().toLowerCase()
+      if (service.validModes.indexOf(clean) === -1) return "invalid mode"
+      service.mergeSettings({ gameMode: clean })
+      return clean
+    }
+
+    function effects(level: string): string {
+      var clean = String(level || "").trim().toLowerCase()
+      if (clean !== "full" && clean !== "lite") return "invalid effects level"
+      service.mergeSettings({ effectsMode: clean })
       return clean
     }
   }
