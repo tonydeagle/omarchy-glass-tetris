@@ -2,19 +2,20 @@
 
 ![Glass Tetris Preview](preview.png)
 
-A modern, frosted-glass mini Tetris desktop widget built as a native **Omarchy Shell (`omarchy-shell`)** service plugin. It pins directly onto your Wayland desktop behind your windows (`WlrLayer.Bottom`), supports real Hyprland backdrop blur, stays fully controllable right on the desktop, and includes customizable glass themes, two sizes, and optional crystalline sound effects.
+A modern, frosted-glass mini Tetris desktop widget built as a native **Omarchy Shell (`omarchy-shell`)** service plugin. It pins directly onto your Wayland desktop behind your windows (`WlrLayer.Bottom`), supports real Hyprland backdrop blur, stays fully controllable right on the desktop, and includes three game modes (Endless, Marathon, Sprint 40) with a local top-10 leaderboard, glass line-clear effects, customizable glass themes, two sizes, and optional crystalline sound effects.
 
 ## Features
 
 - **Native Desktop Widget** — runs inside `omarchy-shell` (Quickshell / Qt Quick) on `WlrLayer.Bottom` behind windows, or pin it **On Top** (`WlrLayer.Top`) with one click.
 - **Frosted Glass Styling** — 5 curated palettes (**Aurora**, **Omarchy** live theme sync, **Cyber Mint**, **Sunset**, **Frost**) and 3 glass opacity modes (**Air**, **Frost**, **Deep**).
-- **Modern Guideline Tetris** — 7-bag randomizer, SRS rotation with wall kicks, ghost landing preview, Hold piece, 3-piece Next queue, lock delay, combos, Back-to-Back Tetris bonuses, and persistent high score.
-- **Three Game Modes** — **Endless** (classic, speed keeps climbing), **Marathon** (clear 150 lines, speed caps at level 15), and **Sprint 40** (clear 40 lines against a live timer). Each mode keeps its own best score or best time.
-- **Local Leaderboard** — top 10 runs for each mode with dates (score for Endless/Marathon, time for Sprint). Your finishing rank shows on the results screen, and the newest entry is highlighted.
+- **Modern Guideline Tetris** — 7-bag randomizer, SRS rotation with wall kicks, ghost landing preview, Hold piece, 3-piece Next queue, lock delay, combos, and Back-to-Back Tetris bonuses.
+- **Three Game Modes** — **Endless** (classic, speed keeps climbing), **Marathon** (clear 150 lines, speed caps at level 15), and **Sprint 40** (clear 40 lines against a live timer). Each mode keeps its own best score or best time. Pick a mode from the start screen, or pause and hit **MENU** to switch mid-game.
+- **Local Leaderboard** — top 10 runs for each mode with dates (score for Endless/Marathon, time for Sprint). Your finishing rank (**NEW BEST!** or **RANK #n**) shows on the results screen, and the newest entry is highlighted. Open it any time with **SCORES** or `L`.
 - **Line-Clear Effects** — cleared rows flare with a light beam and dissolve from the centre outward into glass shards; a Tetris shakes the board and lights up its rim. Switch to **Lite** in the style drawer for a simple flash.
 - **Two Sizes** — switch between **Mini** (`296 × 480`) and **Large** (`390 × 616`) right from the style drawer.
 - **Crystalline Sound Effects** — 9 lightweight synthesized glass audio cues via `QtMultimedia`, **muted by default** (zero audio streams until unmuted).
 - **Full Desktop Control** — click the widget to focus keyboard controls (auto-pauses when you click another window), drag the header bar anywhere on screen, use the tactile bottom mouse buttons, or close (`✕`) and reopen anytime.
+- **Scriptable** — show/hide, layer, size, palette, mode, effects and leaderboard are all available as `omarchy-shell` IPC commands, so you can bind them to hotkeys.
 
 ## Installation
 
@@ -150,6 +151,10 @@ Pick a mode from the pills on the start / results screen or from **Mode** in the
 Finished runs are added to that mode's top 10 leaderboard (open it with **SCORES** or `L`). Sprint only records completed 40-line runs; a Marathon run that reaches 150 lines is marked with ✓.
 
 State (position, best scores and Sprint time, leaderboard, game mode, palette, glass opacity, size, sound, effects, and visibility) is stored in `~/.local/state/omarchy/tetris-widget.json`.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
