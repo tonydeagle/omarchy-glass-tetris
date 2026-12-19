@@ -67,6 +67,20 @@ Keywords=tetris;widget;desktop;glass;game;
 EOF
 ```
 
+## Updating
+
+Glass Tetris is installed as a git-managed shell plugin, so **Update > Omarchy** in the Omarchy menu does not update it — that updates Omarchy itself and your system packages. Update the widget with the plugin command, then restart the shell:
+
+```bash
+omarchy plugin update tonydeagle.tetris
+```
+
+```bash
+omarchy restart shell
+```
+
+Running `omarchy plugin update` with no ID updates every git-installed plugin at once. The update fast-forwards your local copy to the latest commit, shows you the changes before applying them, and rolls back if the new version fails validation. Your settings, best scores and Sprint times are kept.
+
 ## Controls
 
 | Action | Keyboard | Mouse / Widget |
